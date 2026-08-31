@@ -1,0 +1,14 @@
+#!name = 豆瓣去开屏广告
+#!desc = 移除豆瓣开屏广告，兼容 Loon 3.5.0 (975)
+#!author = duscymod / Loon conversion
+#!homepage = https://github.com/duscymod/Surge-Ads-Modules
+#!loon_version = 3.5.0(975)
+#!system = iOS,iPadOS,macOS
+#!tag = 豆瓣,去广告,开屏广告
+
+[Rewrite]
+^https:\/\/api\.douban\.com\/v2\/app_ads\/splash_preload(?:\?.*)?$ response-body-json-jq '.preload_ids=null|.ads=[]|.preload_uniq_ids=[]'
+^https:\/\/api\.douban\.com\/v2\/app_ads\/splash_show(?:\?.*)?$ response-body-json-jq '.ad_info=null|.preload_ad_id=null|.preload_ad_info=null|.backup_ad_id=null|.backup_ad_info=null|.sdk_info="[]"|.ad_bid_info="{}"'
+
+[Mitm]
+hostname = api.douban.com
