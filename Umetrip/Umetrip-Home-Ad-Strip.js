@@ -186,17 +186,202 @@
     }
   }
 
+
+  function utf8Decode(buf) {
+    let s = '';
+    let i = 0;
+    while (i < buf.length) {
+      const b = buf[i++];
+      if (b < 0x80) {
+        s += String.fromCharCode(b);
+      } else if (b >= 0xc0 && b < 0xe0) {
+        s += String.fromCharCode(((b & 0x1f) << 6) | (buf[i++] & 0x3f));
+      } else if (b >= 0xe0 && b < 0xf0) {
+        s += String.fromCharCode(((b & 0x0f) << 12) | ((buf[i++] & 0x3f) << 6) | (buf[i++] & 0x3f));
+      } else {
+        const cp = ((b & 0x07) << 18) | ((buf[i++] & 0x3f) << 12) | ((buf[i++] & 0x3f) << 6) | (buf[i++] & 0x3f);
+        if (String.fromCodePoint) {
+          s += String.fromCodePoint(cp);
+        } else {
+          s += String.fromCharCode(0xd800 + ((cp - 0x10000) >> 10), 0xdc00 + ((cp - 0x10000) & 0x3ff));
+        }
+      }
+    }
+    return s;
+  }
+
+  function getStringField(fields, field) {
+    const f = getOne(fields, field);
+    if (!f) return null;
+    try {
+      return utf8Decode(f.value);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function readOuterCode(fields) {
+    const f = getOne(fields, 5);
+    if (!f) return null;
+    try {
+      return toLatin1(f.value);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // 动态页（umeflightstatus code=1060060）：f7.f1 下 field1 为卡片组，
+  // field3 为 tab 标题（热门/风景榜/准点榜/到达榜）。整块卡片区移除。
+  function stripFlightStatusCards(f1Fields) {
+    const kept = [];
+    for (const f of f1Fields) {
+      if (f.field === 1 || f.field === 3) {
+        removed++;
+        continue;
+      }
+      kept.push(f);
+    }
+    return encodeFields(kept);
+  }
+
+  // 经验页（sns code=1430124）：f7.f1 下 field15 为板块（今日热议/本地聊天室），
+  // field16 为卡片（旅途云听/云上书城/达人精选）。按标题精确删除。
+  function stripGreenBookCards(f1Fields) {
+    const dropSection15 = { '今日热议': true };
+    const dropCard16 = { '旅途云听': true, '云上书城': true, '达人精选': true };
+    const kept = [];
+    for (const f of f1Fields) {
+      if ((f.field === 15 || f.field === 16) && f.wire === 2) {
+        let title = null;
+        try {
+          title = getStringField(parseFields(f.value), 1);
+        } catch (e) {
+          title = null;
+        }
+        if (f.field === 15 && title && dropSection15[title]) {
+          removed++;
+          continue;
+        }
+        if (f.field === 16 && title && dropCard16[title]) {
+          removed++;
+          continue;
+        }
+      }
+      kept.push(f);
+    }
+    return encodeFields(kept);
+  }
+
+
+  function jsonHasCaption(node, captions) {
+    if (!node || typeof node !== 'object') return false;
+    if (typeof node.caption === 'string' && captions[node.caption]) return true;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (jsonHasCaption(item, captions)) return true;
+      }
+      return false;
+    }
+    for (const k in node) {
+      if (Object.prototype.hasOwnProperty.call(node, k) && jsonHasCaption(node[k], captions)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 我的页（umerp code=1100001）：f7.f1.field11 是「我的页面（26.7新版）」配置，
+  // 其下重复 field5 为各卡片；field8 内 field3 是卡片名，field7 是卡片 JSON。
+  // 删除：礼金中心、票券权益、以及含 特价专区/买三送一/一元惊喜 的底部运营位。
+  function stripProfilePageCards(f1Fields) {
+    const dropTitles = {
+      '礼金中心': true,
+      '票券权益': true,
+      '个人中心_含一元惊喜底部运营位': true
+    };
+    const dropCaptions = {
+      '特价专区': true,
+      '买三送一': true,
+      '一元惊喜': true
+    };
+    for (const f of f1Fields) {
+      if (f.field !== 11 || f.wire !== 2) continue;
+      let f11Fields;
+      try {
+        f11Fields = parseFields(f.value);
+      } catch (e) {
+        continue;
+      }
+      const kept = [];
+      let changed = false;
+      for (const card of f11Fields) {
+        if (card.field !== 5 || card.wire !== 2) {
+          kept.push(card);
+          continue;
+        }
+        let drop = false;
+        try {
+          const cardFields = parseFields(card.value);
+          const f8 = getOne(cardFields, 8);
+          if (f8) {
+            const inner = parseFields(f8.value);
+            const title = getStringField(inner, 3);
+            if (title && dropTitles[title]) {
+              drop = true;
+            } else {
+              const jsonField = getOne(inner, 7);
+              if (jsonField) {
+                const cardJson = JSON.parse(toLatin1(jsonField.value));
+                if (jsonHasCaption(cardJson, dropCaptions)) {
+                  drop = true;
+                }
+              }
+            }
+          }
+        } catch (e) {
+          drop = false;
+        }
+        if (drop) {
+          removed++;
+          changed = true;
+          continue;
+        }
+        kept.push(card);
+      }
+      if (changed) {
+        f.value = encodeFields(kept);
+      }
+    }
+    return f1Fields;
+  }
+
   let removed = 0;
   try {
     const outer = parseFields(input);
+    const outerCode = readOuterCode(outer);
     const f7 = getOne(outer, 7);
     if (!f7) throw new Error('no f7');
     const f7Fields = parseFields(f7.value);
     const f1 = getOne(f7Fields, 1);
     if (!f1) throw new Error('no f7.f1');
-    const f1Fields = parseFields(f1.value);
+    let f1Fields = parseFields(f1.value);
 
-    const f2 = getOne(f1Fields, 2);
+    if (outerCode === '1060060') {
+      // 动态页卡片
+      f1.value = stripFlightStatusCards(f1Fields);
+      f7.value = encodeFields(f7Fields);
+    } else if (outerCode === '1430124') {
+      // 经验页卡片
+      f1.value = stripGreenBookCards(f1Fields);
+      f7.value = encodeFields(f7Fields);
+    } else if (outerCode === '1100001') {
+      // 我的页卡片
+      f1Fields = stripProfilePageCards(f1Fields);
+      f1.value = encodeFields(f1Fields);
+      f7.value = encodeFields(f7Fields);
+    } else if (outerCode === '1000002' || outerCode === '1430155') {
+      // 首页（umehome code=1000002）/ 运营位（opactivity code=1430155）
+      const f2 = getOne(f1Fields, 2);
     if (f2) {
       // umehome: f7.f1.f2.f5[] cards
       const f2Fields = parseFields(f2.value);
@@ -239,6 +424,7 @@
         f1.value = encodeFields(f1Fields);
         f7.value = encodeFields(f7Fields);
       }
+    }
     }
 
     if (removed === 0) {
