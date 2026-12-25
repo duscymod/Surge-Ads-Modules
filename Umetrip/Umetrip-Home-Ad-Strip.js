@@ -114,12 +114,10 @@
     return null;
   }
 
-  function readCardJson(buf) {
+  // A field-8 sub-card: parse its inner field 7 JSON payload.
+  function readF8CardJson(buf) {
     try {
-      const sub = parseFields(buf);
-      const item = getOne(sub, 8);
-      if (!item) return null;
-      const itemFields = parseFields(item.value);
+      const itemFields = parseFields(buf);
       const jsonField = getOne(itemFields, 7);
       if (!jsonField) return null;
       return JSON.parse(toLatin1(jsonField.value));
@@ -128,9 +126,7 @@
     }
   }
 
-  function isUmehomeCardDrop(field) {
-    if (field.field !== 5 || field.wire !== 2) return false;
-    const card = readCardJson(field.value);
+  function shouldDropUmehomeCard(card) {
     if (!card) return false;
     if (card.trackName === 'advert') return true;
     if (typeof card.serviceTrack === 'string' && card.serviceTrack.indexOf('advert_') === 0) return true;
@@ -139,6 +135,42 @@
       return true;
     }
     return false;
+  }
+
+  // A field-5 group can hold several repeated field-8 sub-cards
+  // (e.g. 航班服务 + 本地出行 + 特色功能 + 展开全部服务).
+  // Filter each sub-card instead of looking only at the first one.
+  function filterUmehomeGroup(field) {
+    let groupFields;
+    try {
+      groupFields = parseFields(field.value);
+    } catch (e) {
+      return field;
+    }
+    const kept = [];
+    let f8Total = 0;
+    let f8Kept = 0;
+    let changed = false;
+    for (const f of groupFields) {
+      if (f.field === 8 && f.wire === 2) {
+        f8Total++;
+        const card = readF8CardJson(f.value);
+        if (shouldDropUmehomeCard(card)) {
+          removed++;
+          changed = true;
+          continue;
+        }
+        f8Kept++;
+      }
+      kept.push(f);
+    }
+    if (f8Total > 0 && f8Kept === 0) {
+      return null;
+    }
+    if (changed) {
+      return { field: field.field, wire: field.wire, value: encodeFields(kept) };
+    }
+    return field;
   }
 
   function isOpactivityCardDrop(field) {
@@ -170,8 +202,12 @@
       const f2Fields = parseFields(f2.value);
       const kept = [];
       for (const f of f2Fields) {
-        if (isUmehomeCardDrop(f)) {
-          removed++;
+        if (f.field === 5 && f.wire === 2) {
+          const filtered = filterUmehomeGroup(f);
+          if (filtered === null) {
+            continue;
+          }
+          kept.push(filtered);
           continue;
         }
         kept.push(f);
