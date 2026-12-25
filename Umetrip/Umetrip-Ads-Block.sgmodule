@@ -1,5 +1,5 @@
 #!name=Umetrip Ads Block
-#!desc=航旅纵横去广告：拦截开屏/广告图片资源，并移除首页信息流中的广告卡片。可随时关闭本模块恢复原样。
+#!desc=航旅纵横去广告：拦截开屏/广告图片资源，移除首页广告与运营推广卡片（保留航班服务等正常功能）。可随时关闭本模块恢复原样。
 
 [URL Rewrite]
 # 广告图片/素材（含 /fs/advert/polite 与 /fs/advert/icon 等）
@@ -8,7 +8,7 @@
 ^https?:\/\/(discardrp|startup)\.umetrip\.com\/gateway\/api\/umetrip\/native _ reject
 
 [MITM]
-hostname = %APPEND% oss.umetrip.com, discardrp.umetrip.com, startup.umetrip.com, umehome.umetrip.com
+hostname = %APPEND% oss.umetrip.com, discardrp.umetrip.com, startup.umetrip.com, umehome.umetrip.com, opactivity.umetrip.com
 
 [Script]
-Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/umehome\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://raw.githubusercontent.com/duscymod/Surge-Ads-Modules/main/Umetrip/Umetrip-Home-Ad-Strip.js,requires-body=true,binary-body-mode=true,max-size=1048576
+Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/(umehome|opactivity)\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://raw.githubusercontent.com/duscymod/Surge-Ads-Modules/main/Umetrip/Umetrip-Home-Ad-Strip.js,requires-body=true,binary-body-mode=true,max-size=1048576

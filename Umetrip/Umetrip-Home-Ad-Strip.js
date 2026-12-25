@@ -1,6 +1,7 @@
-// Remove Umetrip homepage ad cards from the umehome native gateway response.
-// The response is a protobuf-style envelope containing repeated cards; ad cards
-// are JSON payloads with "trackName":"advert" nested at f7.f1.f2.f5[].f8.f7.
+// Remove Umetrip ad / operation promotion cards from the native gateway responses.
+// - umehome: drops advert cards and operation/air promotion SECTION cards
+//   (keeps functional sections such as 航班服务).
+// - opactivity: drops all SECTION cards (hotel/rentcar/equity/airport/operation/sns).
 // Run with Surge script parameters: requires-body=true,binary-body-mode=true
 
 (function () {
@@ -13,12 +14,11 @@
   function readVarint(buf, pos) {
     let value = 0;
     let shift = 0;
-    let start = pos;
     while (pos < buf.length && shift <= 63) {
       const byte = buf[pos++];
       value += (byte & 0x7f) * Math.pow(2, shift);
       if ((byte & 0x80) === 0) {
-        return { value: value, next: pos, raw: buf.subarray(start, pos) };
+        return { value: value, next: pos };
       }
       shift += 7;
     }
@@ -98,14 +98,13 @@
     return out;
   }
 
-  function containsAdMarker(buf) {
+  function toLatin1(buf) {
     let s = '';
     const chunk = 4096;
     for (let i = 0; i < buf.length; i += chunk) {
       s += String.fromCharCode.apply(null, buf.subarray(i, Math.min(i + chunk, buf.length)));
     }
-    return s.indexOf('"trackName":"advert"') !== -1 ||
-           s.indexOf('"serviceTrack":"advert_') !== -1;
+    return s;
   }
 
   function getOne(fields, field) {
@@ -113,6 +112,46 @@
       if (f.field === field && f.wire === 2) return f;
     }
     return null;
+  }
+
+  function readCardJson(buf) {
+    try {
+      const sub = parseFields(buf);
+      const item = getOne(sub, 8);
+      if (!item) return null;
+      const itemFields = parseFields(item.value);
+      const jsonField = getOne(itemFields, 7);
+      if (!jsonField) return null;
+      return JSON.parse(toLatin1(jsonField.value));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function isUmehomeCardDrop(field) {
+    if (field.field !== 5 || field.wire !== 2) return false;
+    const card = readCardJson(field.value);
+    if (!card) return false;
+    if (card.trackName === 'advert') return true;
+    if (typeof card.serviceTrack === 'string' && card.serviceTrack.indexOf('advert_') === 0) return true;
+    if (card.cardType === 'SECTION' &&
+        (card.department === 'operation' || card.department === 'air')) {
+      return true;
+    }
+    return false;
+  }
+
+  function isOpactivityCardDrop(field) {
+    if (field.field !== 8 || field.wire !== 2) return false;
+    try {
+      const itemFields = parseFields(field.value);
+      const jsonField = getOne(itemFields, 7);
+      if (!jsonField) return false;
+      const card = JSON.parse(toLatin1(jsonField.value));
+      return !!(card && card.cardType === 'SECTION');
+    } catch (e) {
+      return false;
+    }
   }
 
   let removed = 0;
@@ -124,17 +163,46 @@
     const f1 = getOne(f7Fields, 1);
     if (!f1) throw new Error('no f7.f1');
     const f1Fields = parseFields(f1.value);
-    const f2 = getOne(f1Fields, 2);
-    if (!f2) throw new Error('no f7.f1.f2');
-    const f2Fields = parseFields(f2.value);
 
-    const kept = [];
-    for (const f of f2Fields) {
-      if (f.field === 5 && f.wire === 2 && containsAdMarker(f.value)) {
-        removed++;
-        continue;
+    const f2 = getOne(f1Fields, 2);
+    if (f2) {
+      // umehome: f7.f1.f2.f5[] cards
+      const f2Fields = parseFields(f2.value);
+      const kept = [];
+      for (const f of f2Fields) {
+        if (isUmehomeCardDrop(f)) {
+          removed++;
+          continue;
+        }
+        kept.push(f);
       }
-      kept.push(f);
+      if (removed > 0) {
+        f2.value = encodeFields(kept);
+        f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
+    } else {
+      // opactivity: f7.f1.f1.f5 container with f8[] SECTION cards
+      const f1b = getOne(f1Fields, 1);
+      if (!f1b) throw new Error('no f7.f1.f1');
+      const f1bFields = parseFields(f1b.value);
+      const f5 = getOne(f1bFields, 5);
+      if (!f5) throw new Error('no f7.f1.f1.f5');
+      const container = parseFields(f5.value);
+      const kept = [];
+      for (const f of container) {
+        if (isOpactivityCardDrop(f)) {
+          removed++;
+          continue;
+        }
+        kept.push(f);
+      }
+      if (removed > 0) {
+        f5.value = encodeFields(kept);
+        f1b.value = encodeFields(f1bFields);
+        f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
     }
 
     if (removed === 0) {
@@ -142,9 +210,6 @@
       return;
     }
 
-    f2.value = encodeFields(kept);
-    f1.value = encodeFields(f1Fields);
-    f7.value = encodeFields(f7Fields);
     const result = encodeFields(outer);
     $done({ body: result });
   } catch (e) {
