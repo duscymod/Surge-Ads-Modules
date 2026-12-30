@@ -5,6 +5,9 @@
 // - appmsg: drops the 运营中心弹窗 (startup anniversary popup) item.
 // - airticket: drops the 航司活动专区 group and the whole top banner/carousel
 //   group (keeps 航司推荐特价机票, 航空公司专区 and the search area).
+// - hotel: drops the top banner group, the 双旦 coupon banner response and
+//   the 低价专区/机场酒店/酒店榜单 cards (keeps search, 运营气泡, 品牌酒店馆, 北京住哪儿).
+// - car: drops the 超值优惠 block and the home banner list (keeps 取还车查询/优惠中心/我的订单).
 // Run with Surge script parameters: requires-body=true,binary-body-mode=true
 
 (function () {
@@ -302,6 +305,30 @@
     return s;
   }
 
+  function utf8Encode(str) {
+    const bytes = [];
+    for (let i = 0; i < str.length; i++) {
+      let cp = str.charCodeAt(i);
+      if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < str.length) {
+        const low = str.charCodeAt(i + 1);
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+          i++;
+        }
+      }
+      if (cp < 0x80) {
+        bytes.push(cp);
+      } else if (cp < 0x800) {
+        bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+      } else if (cp < 0x10000) {
+        bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      } else {
+        bytes.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      }
+    }
+    return Uint8Array.from(bytes);
+  }
+
   function getStringField(fields, field) {
     const f = getOne(fields, field);
     if (!f) return null;
@@ -518,6 +545,153 @@
     }
   }
 
+  // 酒店首页（hotel code=2240901）：f7.f1.field1 是页面配置 JSON（groupList）。
+  // 顶部横幅为 groupId 10550 的 banner 分组（酒店首页banner...）；底部卡片按 serviceId/跳转页精准删除：
+  // 低价专区(2591)、机场酒店两张(2493 最佳机场卡片 / 1850 酒店首页机场卡片)、酒店榜单(2821 口碑榜 wordOfMouth)。
+  // 保留：酒店首页运营气泡、品牌酒店馆、北京住哪儿等正常内容。
+  function isHotelDropCard(card) {
+    if (!card) return false;
+    const sid = card.serviceId;
+    if (sid === 2591 || sid === 2493 || sid === 1850 || sid === 2821) return true;
+    const name = card.serviceName || '';
+    if (name === '低价专区' || name === '最佳机场卡片' || name === '酒店首页机场卡片' || name === '口碑榜') return true;
+    const jd = card.jsonData || {};
+    const jname = jd.serviceName || '';
+    if (jname === '机场周边酒店' || jname === '航班出行必住') return true;
+    const wp = (jd.parameter && jd.parameter.weexParams) || {};
+    const entry = wp.jsBundleEntry || '';
+    if (entry === 'hotelOperation/pages/airportHotel/entry.js') return true;
+    if (entry === 'hotelWeex/pages/wordOfMouth/entry.js') return true;
+    if (entry === 'hotelWeex/pages/rockBottomPrices/entry.js') return true;
+    return false;
+  }
+
+  function isHotelTopBannerGroup(group) {
+    if (!group) return false;
+    if (group.groupId === 10550) return true;
+    const cards = group.cardList || [];
+    if (cards.length === 0) return false;
+    return cards.every(function (c) {
+      return typeof c.serviceName === 'string' && c.serviceName.indexOf('酒店首页banner') >= 0;
+    });
+  }
+
+  function stripHotelHome(f1Fields) {
+    const f = getOne(f1Fields, 1);
+    if (f) {
+      let cfg = null;
+      try {
+        cfg = JSON.parse(utf8Decode(f.value));
+      } catch (e) {
+        cfg = null;
+      }
+      if (cfg && Array.isArray(cfg.groupList)) {
+        const keptGroups = [];
+        let changed = false;
+        for (const group of cfg.groupList) {
+          if (isHotelTopBannerGroup(group)) {
+            removed++;
+            changed = true;
+            continue;
+          }
+          const keptCards = [];
+          for (const card of (group.cardList || [])) {
+            if (isHotelDropCard(card)) {
+              removed++;
+              changed = true;
+              continue;
+            }
+            keptCards.push(card);
+          }
+          if (keptCards.length === 0) {
+            if (group.cardList && group.cardList.length > 0) changed = true;
+            continue;
+          }
+          if (keptCards.length !== (group.cardList || []).length) {
+            group.cardList = keptCards;
+          }
+          keptGroups.push(group);
+        }
+        if (changed) {
+          cfg.groupList = keptGroups;
+          f.value = utf8Encode(JSON.stringify(cfg));
+        }
+      }
+    }
+    // f7.f1.field12 是三张底部卡片的图片配置数组（低价专区/机场酒店/酒店榜单）：
+    // 按跳转 weex 页面删除对应项。
+    const f12 = getOne(f1Fields, 12);
+    if (f12) {
+      let arr = null;
+      try {
+        arr = JSON.parse(utf8Decode(f12.value));
+      } catch (e) {
+        arr = null;
+      }
+      if (Array.isArray(arr)) {
+        const kept12 = [];
+        let changed12 = false;
+        for (const item of arr) {
+          const wp = (item && item.parameter && item.parameter.weexParams) || {};
+          const entry = wp.jsBundleEntry || '';
+          const sp = (item && item.parameter && item.parameter.sessionParams) || '';
+          const drop = entry.indexOf('rockBottomPrices') >= 0 ||
+            entry.indexOf('airportHotel') >= 0 ||
+            entry.indexOf('wordOfMouth') >= 0 ||
+            sp.indexOf('index_operations_Lowprice') >= 0 ||
+            sp.indexOf('Ranking_1') >= 0;
+          if (drop) {
+            removed++;
+            changed12 = true;
+            continue;
+          }
+          kept12.push(item);
+        }
+        if (changed12) {
+          f12.value = utf8Encode(JSON.stringify(kept12));
+        }
+      }
+    }
+  }
+
+  // 租车首页（car code=1173001）：f7.f1 下
+  // field13 = 「超值优惠」优惠券整块（下单可享平台直降优惠）；
+  // field14.field5 为首页 banner 列表（头图服务保障 + 热门活动接送机 banner），全部移除。
+  // 保留取还车查询、我的订单、优惠中心、最近行程等字段。
+  function stripRentcarHome(f1Fields) {
+    const kept = [];
+    for (const f of f1Fields) {
+      if (f.field === 13 && f.wire === 2) {
+        removed++;
+        continue;
+      }
+      if (f.field === 14 && f.wire === 2) {
+        let f14Fields;
+        try {
+          f14Fields = parseFields(f.value);
+        } catch (e) {
+          kept.push(f);
+          continue;
+        }
+        const keptBanners = [];
+        let changed = false;
+        for (const b of f14Fields) {
+          if (b.field === 5 && b.wire === 2) {
+            removed++;
+            changed = true;
+            continue;
+          }
+          keptBanners.push(b);
+        }
+        if (changed) {
+          f.value = encodeFields(keptBanners);
+        }
+      }
+      kept.push(f);
+    }
+    return kept;
+  }
+
   let removed = 0;
   try {
     const outer = parseFields(input);
@@ -551,6 +725,25 @@
       stripAirticketHome(f1Fields);
       if (removed > 0) {
         f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
+    } else if (outerCode === '2240901') {
+      // 酒店首页配置：顶部 banner 分组 + 低价专区/机场酒店/酒店榜单卡片
+      stripHotelHome(f1Fields);
+      if (removed > 0) {
+        f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
+    } else if (outerCode === '2240145') {
+      // 酒店底部「双旦好礼·双旦出行住好房」优惠券横幅：清空该响应体
+      f1.value = encodeFields([]);
+      removed++;
+      f7.value = encodeFields(f7Fields);
+    } else if (outerCode === '1173001') {
+      // 租车首页：超值优惠整块 + 顶部/接送机 banner
+      const keptCar = stripRentcarHome(f1Fields);
+      if (removed > 0) {
+        f1.value = encodeFields(keptCar);
         f7.value = encodeFields(f7Fields);
       }
     } else if (outerCode === '1000002' || outerCode === '1430155') {
