@@ -13,6 +13,9 @@
 //   banner group (停泊车/热门活动/接送站), and the 购套餐省 package ad cards (keeps icons, coupons, orders).
 // - airport detail (umerp code=1030014): drops the whole dedicated 机场专区banner ad group
 //   (电影旅游季 + 机场差旅/企业差旅 etc; keeps 运行统计/天气/航班雷达 etc).
+// - visa service page (hotel code=9350101): drops the whole mid-page carousel ad group
+//   (groupId 10572 / groupStyle 1260: 公证认证 + rotating insurance/license/service ads;
+//   keeps header images, country tabs, FAQ and bottom entry).
 // Run with Surge script parameters: requires-body=true,binary-body-mode=true
 
 (function () {
@@ -701,6 +704,38 @@
     return f1Fields;
   }
 
+  // 一站式签证服务页（hotel code=9350101，pageName 签证首页）：f7.f1.field4 是页面配置 JSON（groupList）。
+  // 唯一分组 groupId=10572 / groupStyle=1260 是中部滚动广告位（公证认证 / 保险 / 驾驶执照 / 客服 轮播），
+  // 按广告位整组删除，后续轮换的其它广告也不再露出；保留 field1 头图、field2 国家选项卡、
+  // field3 常见签证问题、field5 底部入口等正常内容。
+  function stripVisaHome(f1Fields) {
+    const f4 = getOne(f1Fields, 4);
+    if (!f4) return f1Fields;
+    let cfg = null;
+    try {
+      cfg = JSON.parse(utf8Decode(f4.value));
+    } catch (e) {
+      cfg = null;
+    }
+    if (!cfg || !Array.isArray(cfg.groupList)) return f1Fields;
+    if (cfg.pageName !== '签证首页' && cfg.pageId !== 1990011) return f1Fields;
+    const keptGroups = [];
+    let changed = false;
+    for (const group of cfg.groupList) {
+      if (group && (group.groupId === 10572 || group.groupStyle === 1260)) {
+        removed++;
+        changed = true;
+        continue;
+      }
+      keptGroups.push(group);
+    }
+    if (changed) {
+      cfg.groupList = keptGroups;
+      f4.value = utf8Encode(JSON.stringify(cfg));
+    }
+    return f1Fields;
+  }
+
   // 酒店底部「城市超值酒店」整块（hotel code=2240539）：f7.f1.field1 是页面内容 message，
   // 首字段为标题（如「南京超值酒店」），重复 field4 为横排酒店卡片。
   // 命中标题含「超值酒店」时移除整个 field1，保留 10000/10001 状态字段（空响应即该形态）。
@@ -1067,6 +1102,13 @@
       f1.value = encodeFields([]);
       removed++;
       f7.value = encodeFields(f7Fields);
+    } else if (outerCode === '9350101') {
+      // 一站式签证服务页：中部「公证认证」滚动广告位整组删除
+      f1Fields = stripVisaHome(f1Fields);
+      if (removed > 0) {
+        f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
     } else if (outerCode === '1173001') {
       // 租车首页：超值优惠整块 + 顶部/接送机 banner
       const keptCar = stripRentcarHome(f1Fields);
