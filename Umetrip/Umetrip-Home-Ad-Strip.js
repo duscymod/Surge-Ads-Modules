@@ -546,7 +546,9 @@
   }
 
   // 酒店首页（hotel code=2240901）：f7.f1.field1 是页面配置 JSON（groupList）。
-  // 顶部横幅为 groupId 10550 的 banner 分组（酒店首页banner...）；底部卡片按 serviceId/跳转页精准删除：
+  // 顶部横幅为 groupId 10550 的 banner 分组（酒店首页banner...）；另 f7.f1.field11 是顶部城市活动横幅 JSON 数组
+  // （如「蜀里安逸票享天府」entry=sichuan1_operation_hotel / opactivity city-activity-h5 /home/sichuan），按条目剔除。
+  // 底部卡片按 serviceId/跳转页精准删除：
   // 低价专区(2591)、机场酒店两张(2493 最佳机场卡片 / 1850 酒店首页机场卡片)、酒店榜单(2821 口碑榜 wordOfMouth)。
   // 保留：酒店首页运营气泡、品牌酒店馆、北京住哪儿等正常内容。
   function isHotelDropCard(card) {
@@ -652,6 +654,67 @@
         }
       }
     }
+    // f7.f1.field11 顶部城市活动横幅（蜀里安逸等）：按 sessionParams/url 剔除对应条目；删空后去掉整个字段。
+    let dropField11 = false;
+    const f11 = getOne(f1Fields, 11);
+    if (f11) {
+      let arr11 = null;
+      try {
+        arr11 = JSON.parse(utf8Decode(f11.value));
+      } catch (e) {
+        arr11 = null;
+      }
+      if (Array.isArray(arr11)) {
+        const kept11 = [];
+        let changed11 = false;
+        for (const item of arr11) {
+          const param = (item && item.parameter) || {};
+          const sp = param.sessionParams || '';
+          const url = param.url || '';
+          const drop = sp.indexOf('sichuan1_operation_hotel') >= 0 ||
+            url.indexOf('/home/sichuan') >= 0 ||
+            url.indexOf('city-activity-h5') >= 0;
+          if (drop) {
+            removed++;
+            changed11 = true;
+            continue;
+          }
+          kept11.push(item);
+        }
+        if (changed11) {
+          if (kept11.length === 0) {
+            dropField11 = true;
+          } else {
+            f11.value = utf8Encode(JSON.stringify(kept11));
+          }
+        }
+      }
+    }
+    if (dropField11) {
+      return f1Fields.filter(function (x) { return !(x.field === 11 && x.wire === 2); });
+    }
+    return f1Fields;
+  }
+
+  // 酒店底部「城市超值酒店」整块（hotel code=2240539）：f7.f1.field1 是页面内容 message，
+  // 首字段为标题（如「南京超值酒店」），重复 field4 为横排酒店卡片。
+  // 命中标题含「超值酒店」时移除整个 field1，保留 10000/10001 状态字段（空响应即该形态）。
+  function stripHotelSpecialDeals(f1Fields) {
+    return f1Fields.filter(function (f) {
+      if (f.field !== 1 || f.wire !== 2) return true;
+      let pageFields;
+      try {
+        pageFields = parseFields(f.value);
+      } catch (e) {
+        return true;
+      }
+      const title = getStringField(pageFields, 1) || '';
+      if (title.indexOf('超值酒店') >= 0) {
+        removed++;
+        return false;
+      }
+      return true;
+    });
   }
 
   // 租车首页（car code=1173001）：f7.f1 下
@@ -728,10 +791,17 @@
         f7.value = encodeFields(f7Fields);
       }
     } else if (outerCode === '2240901') {
-      // 酒店首页配置：顶部 banner 分组 + 低价专区/机场酒店/酒店榜单卡片
-      stripHotelHome(f1Fields);
+      // 酒店首页配置：顶部 banner 分组 + 顶部城市活动横幅 + 低价专区/机场酒店/酒店榜单卡片
+      f1Fields = stripHotelHome(f1Fields);
       if (removed > 0) {
         f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
+    } else if (outerCode === '2240539') {
+      // 酒店底部「城市超值酒店」整块推荐（如「南京超值酒店」）
+      const keptHotelDeals = stripHotelSpecialDeals(f1Fields);
+      if (removed > 0) {
+        f1.value = encodeFields(keptHotelDeals);
         f7.value = encodeFields(f7Fields);
       }
     } else if (outerCode === '2240145') {
