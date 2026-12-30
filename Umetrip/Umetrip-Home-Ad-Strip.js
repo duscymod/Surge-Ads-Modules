@@ -7,7 +7,10 @@
 //   group (keeps 航司推荐特价机票, 航空公司专区 and the search area).
 // - hotel: drops the top banner group, the 双旦 coupon banner response and
 //   the 低价专区/机场酒店/酒店榜单 cards (keeps search, 运营气泡, 品牌酒店馆, 北京住哪儿).
-// - car: drops the 超值优惠 block and the home banner list (keeps 取还车查询/优惠中心/我的订单).
+// - car: drops the 超值优惠 block and the home banner list (keeps 取还车查询/优惠中心/我的订单);
+//   on the 接送机 page (codes 1090242/1090243) drops the top 首选接送机 banner, the bottom
+//   官方机场停车 banner and the 购套餐省30元/17.1元 package ad cards (keeps icons, coupons, orders).
+// - airport detail (umerp code=1030014): drops only the 电影旅游季 banner card (keeps 运行统计/天气 etc).
 // Run with Surge script parameters: requires-body=true,binary-body-mode=true
 
 (function () {
@@ -755,6 +758,191 @@
     return kept;
   }
 
+  // 机场详情页（umerp code=1030014）：f7.f1.field9 为机场专区页配置（field3=1030101），
+  // 其下重复 field5 为模块分组（field32=SERVICE/MOVIE），分组内重复 field8 为卡片：
+  // field3 是卡片标题，field7 是卡片 JSON（parameter.url / serviceName）。
+  // 只删除中部滚动横幅里的「电影旅游季_机场专区banner」（标题含电影旅游季 /
+  // url 含 movie-travel-season / serviceName 含中国电影旅游季），
+  // 保留机场大屏、功能图标、运行统计、天气信息、预计旅客量、实时民航数据、机场贵宾厅等。
+  function isAirportMovieBannerCard(buf) {
+    let cardFields;
+    try {
+      cardFields = parseFields(buf);
+    } catch (e) {
+      return false;
+    }
+    const title = getStringField(cardFields, 3) || '';
+    if (title.indexOf('电影旅游季') >= 0) return true;
+    const jsonField = getOne(cardFields, 7);
+    if (!jsonField) return false;
+    try {
+      const card = JSON.parse(utf8Decode(jsonField.value));
+      const param = (card && card.parameter) || {};
+      const url = String(param.url || '');
+      const wp = param.weexParams || {};
+      const names = String((card && card.serviceName) || '') + '|' + String(wp.serviceName || '');
+      if (url.indexOf('movie-travel-season') >= 0) return true;
+      if (names.indexOf('中国电影旅游季') >= 0) return true;
+    } catch (e) {
+      return false;
+    }
+    return false;
+  }
+
+  function stripAirportDetail(f1Fields) {
+    const f9 = getOne(f1Fields, 9);
+    if (!f9) return;
+    let f9Fields;
+    try {
+      f9Fields = parseFields(f9.value);
+    } catch (e) {
+      return;
+    }
+    const keptGroups = [];
+    let changed = false;
+    for (const g of f9Fields) {
+      if (g.field !== 5 || g.wire !== 2) {
+        keptGroups.push(g);
+        continue;
+      }
+      let gf;
+      try {
+        gf = parseFields(g.value);
+      } catch (e) {
+        keptGroups.push(g);
+        continue;
+      }
+      const keptG = [];
+      let f8Total = 0;
+      let f8Kept = 0;
+      let groupChanged = false;
+      for (const f of gf) {
+        if (f.field === 8 && f.wire === 2) {
+          f8Total++;
+          if (isAirportMovieBannerCard(f.value)) {
+            removed++;
+            changed = true;
+            groupChanged = true;
+            continue;
+          }
+          f8Kept++;
+        }
+        keptG.push(f);
+      }
+      if (f8Total > 0 && f8Kept === 0) {
+        changed = true;
+        continue;
+      }
+      if (groupChanged) {
+        g.value = encodeFields(keptG);
+      }
+      keptGroups.push(g);
+    }
+    if (changed) {
+      f9.value = encodeFields(keptGroups);
+    }
+  }
+
+  // 接送机页（car code=1090242 wrapper=f1.field4；1090243 wrapper=f1.field5）：
+  // wrapper 下 field3 为页面码（1093012 / 109012），重复 field5 为分组，分组内重复 field8 为卡片
+  // （field3 标题、field7 JSON：parameter.url/weexParams、serviceName 等）。
+  // 精准删除：① 顶部滚动横幅「首选接送机 优惠经济型」（标题含 接送机首页顶部广告位-优享经济宣传活动）
+  // ② 底部左侧「官方机场停车」广告图（标题 接送机首页-停泊车竖banner）
+  // ③ 底部「购套餐省30元」「购套餐省17.1元」套餐广告卡（同组 购套餐省xx 同类广告卡一并移除）。
+  // 保留 12张优惠券提示、接机/送机查询、图标行（机场大巴/顺风车/火车站接送/机场停车/包车）、
+  // 接送机服务承诺、优惠中心/发票中心/我的订单等。
+  function isCarTransferDropCard(buf) {
+    let cardFields;
+    try {
+      cardFields = parseFields(buf);
+    } catch (e) {
+      return false;
+    }
+    const title = getStringField(cardFields, 3) || '';
+    let card = null;
+    const jsonField = getOne(cardFields, 7);
+    if (jsonField) {
+      try {
+        card = JSON.parse(utf8Decode(jsonField.value));
+      } catch (e) {
+        card = null;
+      }
+    }
+    const param = (card && card.parameter) || {};
+    const url = String(param.url || '');
+    const wp = param.weexParams || {};
+    const entry = String(wp.jsBundleEntry || '');
+    const adImg = String((card && (card.adImg || card.icon)) || '');
+    const serviceName = String((card && card.serviceName) || '');
+    const weexServiceName = String(wp.serviceName || '');
+    // ① 顶部滚动横幅广告「首选接送机 优惠经济型」
+    if (title.indexOf('接送机首页顶部广告位-优享经济宣传活动') >= 0) return true;
+    if (url.indexOf('pickupSpecialService') >= 0 && url.indexOf('enjoyment') >= 0) return true;
+    // ② 底部左侧「官方机场停车」广告图（不能只按 entry 判断，图标行的「接送机/打车首页-停泊车」同 entry）
+    if (title === '接送机首页-停泊车竖banner') return true;
+    if (adImg.indexOf('5372,6d0485ff32dd5cc5') >= 0) return true;
+    // ③ 底部套餐广告块「购套餐省30元」「购套餐省17.1元」（同组其余 购套餐省xx 同类广告卡一并移除，
+    //    避免删掉两张后同组剩余套餐广告顶上来；只删服务名以「购套餐省」开头的卡片）
+    if (serviceName.indexOf('购套餐省') === 0) return true;
+    if (weexServiceName.indexOf('购套餐省') === 0) return true;
+    if (title.indexOf('新接送机底部套餐') === 0) return true;
+    return false;
+  }
+
+  function stripCarTransferPage(f1Fields, wrapperField) {
+    const wrap = getOne(f1Fields, wrapperField);
+    if (!wrap) return;
+    let wf;
+    try {
+      wf = parseFields(wrap.value);
+    } catch (e) {
+      return;
+    }
+    const keptGroups = [];
+    let changed = false;
+    for (const g of wf) {
+      if (g.field !== 5 || g.wire !== 2) {
+        keptGroups.push(g);
+        continue;
+      }
+      let gf;
+      try {
+        gf = parseFields(g.value);
+      } catch (e) {
+        keptGroups.push(g);
+        continue;
+      }
+      const keptG = [];
+      let f8Total = 0;
+      let f8Kept = 0;
+      let groupChanged = false;
+      for (const f of gf) {
+        if (f.field === 8 && f.wire === 2) {
+          f8Total++;
+          if (isCarTransferDropCard(f.value)) {
+            removed++;
+            changed = true;
+            groupChanged = true;
+            continue;
+          }
+          f8Kept++;
+        }
+        keptG.push(f);
+      }
+      if (f8Total > 0 && f8Kept === 0) {
+        changed = true;
+        continue;
+      }
+      if (groupChanged) {
+        g.value = encodeFields(keptG);
+      }
+      keptGroups.push(g);
+    }
+    if (changed) {
+      wrap.value = encodeFields(keptGroups);
+    }
+  }
+
   let removed = 0;
   try {
     const outer = parseFields(input);
@@ -766,7 +954,21 @@
     if (!f1) throw new Error('no f7.f1');
     let f1Fields = parseFields(f1.value);
 
-    if (outerCode === '1060060') {
+    if (outerCode === '1030014') {
+      // 机场详情页：只删「电影旅游季」滚动横幅卡片
+      stripAirportDetail(f1Fields);
+      if (removed > 0) {
+        f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
+    } else if (outerCode === '1090242' || outerCode === '1090243') {
+      // 接送机页：顶部「首选接送机」横幅 + 底部「官方机场停车」+「购套餐省30元/17.1元」
+      stripCarTransferPage(f1Fields, outerCode === '1090242' ? 4 : 5);
+      if (removed > 0) {
+        f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
+    } else if (outerCode === '1060060') {
       // 动态页卡片
       f1.value = stripFlightStatusCards(f1Fields);
       f7.value = encodeFields(f7Fields);

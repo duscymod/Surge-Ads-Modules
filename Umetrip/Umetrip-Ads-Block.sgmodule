@@ -1,6 +1,6 @@
 #!name=Umetrip Ads Block
-#!version=20261234
-#!desc=航旅纵横去广告：拦截开屏/广告图片资源，移除启动运营中心弹窗、首页广告与运营推广卡片、机票大搜页顶部整个滚动 banner 广告位与「航司活动专区」，移除「我」「动态」「经验」页的推广/榜单/运营卡片，以及「酒店」页顶部横幅与城市活动横幅（蜀里安逸等）、底部「双旦好礼」优惠、「南京/城市超值酒店」推荐整块与「低价专区/机场酒店/酒店榜单」三张卡片、「租车」页顶部横幅、「超值优惠」整块与「接送机」横幅广告（保留票务、行程、搜索、航司推荐特价机票、登录、设置、酒店搜索、取还车查询、优惠中心、我的订单等正常功能）。可随时关闭本模块恢复原样。
+#!version=20261235
+#!desc=航旅纵横去广告：拦截开屏/广告图片资源，移除启动运营中心弹窗、首页广告与运营推广卡片、机票大搜页顶部整个滚动 banner 广告位与「航司活动专区」，移除「我」「动态」「经验」页的推广/榜单/运营卡片，以及「酒店」页顶部横幅与城市活动横幅（蜀里安逸等）、底部「双旦好礼」优惠、「南京/城市超值酒店」推荐整块与「低价专区/机场酒店/酒店榜单」三张卡片、「租车」页顶部横幅、「超值优惠」整块、「机场详情页」中部「电影旅游季」滚动横幅，以及「接送机」页顶部「首选接送机 优惠经济型」滚动横幅、底部「官方机场停车」广告与「购套餐省30元/17.1元」套餐广告块（保留票务、行程、搜索、航司推荐特价机票、登录、设置、酒店搜索、取还车查询、优惠中心、我的订单、机场大屏与运行统计/天气信息、接送机查询与优惠券提示等正常功能）。可随时关闭本模块恢复原样。
 
 [URL Rewrite]
 # 广告图片/素材（含 /fs/advert/polite 与 /fs/advert/icon 等）
@@ -12,4 +12,4 @@
 hostname = %APPEND% oss.umetrip.com, discardrp.umetrip.com, startup.umetrip.com, umehome.umetrip.com, opactivity.umetrip.com, umeflightstatus.umetrip.com, sns.umetrip.com, umerp.umetrip.com, appmsg.umetrip.com, airticket.umetrip.com, hotel.umetrip.com, car.umetrip.com
 
 [Script]
-Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/(umehome|opactivity|umeflightstatus|sns|umerp|appmsg|airticket|hotel|car)\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://raw.githubusercontent.com/duscymod/Surge-Ads-Modules/main/Umetrip/Umetrip-Home-Ad-Strip.js?v=20261234,requires-body=true,binary-body-mode=true,max-size=1048576
+Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/(umehome|opactivity|umeflightstatus|sns|umerp|appmsg|airticket|hotel|car)\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://raw.githubusercontent.com/duscymod/Surge-Ads-Modules/main/Umetrip/Umetrip-Home-Ad-Strip.js?v=20261235,requires-body=true,binary-body-mode=true,max-size=1048576
