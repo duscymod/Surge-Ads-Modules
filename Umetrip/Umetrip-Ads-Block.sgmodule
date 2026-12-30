@@ -1,6 +1,6 @@
 #!name=Umetrip Ads Block
-#!version=20261237
-#!desc=航旅纵横去广告：拦截开屏/广告图片资源，移除启动运营中心弹窗、首页广告与运营推广卡片、机票大搜页顶部整个滚动 banner 广告位与「航司活动专区」，移除「我」「动态」「经验」页的推广/榜单/运营卡片，以及「酒店」页顶部横幅与城市活动横幅（蜀里安逸等）、底部「双旦好礼」优惠、「南京/城市超值酒店」推荐整块与「低价专区/机场酒店/酒店榜单」三张卡片、「租车」页顶部横幅、「超值优惠」整块、「机场详情页」中部「机场专区banner」广告轮播整组（含电影旅游季、机场差旅/企业差旅等轮播广告），以及「接送机」页顶部广告轮播整组（优享经济、头部运营位等）、底部活动 banner 广告整组（停泊车、热门活动、火车站接送等）与「购套餐省30元/17.1元」套餐广告块，以及「一站式签证服务」页中部「公证认证」滚动广告位整组（同一广告位轮播的保险/驾驶执照/客服等广告一并移除）（保留票务、行程、搜索、航司推荐特价机票、登录、设置、酒店搜索、取还车查询、优惠中心、我的订单、机场大屏与运行统计/天气信息、机场功能图标、接送机查询、优惠券提示、打车普通版头图、功能图标与接送机服务承诺、签证页国家卡片/常见签证问题/底部入口等正常功能）。可随时关闭本模块恢复原样。
+#!version=20261238
+#!desc=航旅纵横去广告：拦截开屏/广告图片资源，移除启动运营中心弹窗、首页广告与运营推广卡片、机票大搜页顶部整个滚动 banner 广告位与「航司活动专区」，移除「我」「动态」「经验」页的推广/榜单/运营卡片（含经验页「本地聊天室」整栏），以及「酒店」页顶部横幅与城市活动横幅（蜀里安逸等）、底部「双旦好礼」优惠、「南京/城市超值酒店」推荐整块与「低价专区/机场酒店/酒店榜单」三张卡片、「租车」页顶部横幅、「超值优惠」整块、「机场详情页」中部「机场专区banner」广告轮播整组（含电影旅游季、机场差旅/企业差旅等轮播广告），以及「接送机」页顶部广告轮播整组（优享经济、头部运营位等）、底部活动 banner 广告整组（停泊车、热门活动、火车站接送等）与「购套餐省30元/17.1元」套餐广告块，以及「一站式签证服务」页中部「公证认证」滚动广告位整组（同一广告位轮播的保险/驾驶执照/客服等广告一并移除）（保留票务、行程、搜索、航司推荐特价机票、登录、设置、酒店搜索、取还车查询、优惠中心、我的订单、机场大屏与运行统计/天气信息、机场功能图标、接送机查询、优惠券提示、打车普通版头图、功能图标与接送机服务承诺、签证页国家卡片/常见签证问题/底部入口等正常功能）。可随时关闭本模块恢复原样。
 
 [URL Rewrite]
 # 广告图片/素材（含 /fs/advert/polite 与 /fs/advert/icon 等）
@@ -12,4 +12,4 @@
 hostname = %APPEND% oss.umetrip.com, discardrp.umetrip.com, startup.umetrip.com, umehome.umetrip.com, opactivity.umetrip.com, umeflightstatus.umetrip.com, sns.umetrip.com, umerp.umetrip.com, appmsg.umetrip.com, airticket.umetrip.com, hotel.umetrip.com, car.umetrip.com
 
 [Script]
-Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/(umehome|opactivity|umeflightstatus|sns|umerp|appmsg|airticket|hotel|car)\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://raw.githubusercontent.com/duscymod/Surge-Ads-Modules/main/Umetrip/Umetrip-Home-Ad-Strip.js?v=20261237,requires-body=true,binary-body-mode=true,max-size=1048576
+Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/(umehome|opactivity|umeflightstatus|sns|umerp|appmsg|airticket|hotel|car)\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://raw.githubusercontent.com/duscymod/Surge-Ads-Modules/main/Umetrip/Umetrip-Home-Ad-Strip.js?v=20261238,requires-body=true,binary-body-mode=true,max-size=1048576
