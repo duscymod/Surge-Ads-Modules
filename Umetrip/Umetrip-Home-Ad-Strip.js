@@ -373,9 +373,9 @@
 
   // 经验页（sns code=1430124）：f7.f1 下 field15 为板块（今日热议/本地聊天室/帮帮），
   // field16 为卡片（旅途云听/云上书城/达人精选）。按标题精确删除；
-  // 删除「今日热议」与「本地聊天室」整个板块，保留「帮帮」等正常板块。
+  // 删除「今日热议」「本地聊天室」「帮帮」整个板块，保留经验/讨论 tab 等其它字段。
   function stripGreenBookCards(f1Fields) {
-    const dropSection15 = { '今日热议': true, '本地聊天室': true };
+    const dropSection15 = { '今日热议': true, '本地聊天室': true, '帮帮': true };
     const dropCard16 = { '旅途云听': true, '云上书城': true, '达人精选': true };
     const kept = [];
     for (const f of f1Fields) {
