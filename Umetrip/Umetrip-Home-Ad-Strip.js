@@ -2,6 +2,7 @@
 // - umehome: drops advert cards and operation/air promotion SECTION cards
 //   (keeps functional sections such as 航班服务).
 // - opactivity: drops all SECTION cards (hotel/rentcar/equity/airport/operation/sns).
+// - appmsg: drops the 运营中心弹窗 (startup anniversary popup) item.
 // Run with Surge script parameters: requires-body=true,binary-body-mode=true
 
 (function () {
@@ -184,6 +185,95 @@
     } catch (e) {
       return false;
     }
+  }
+
+  // 运营中心弹窗（appmsg code=1420002）：f7.f1 下重复 field1 为弹窗项，
+  // field4 是弹窗标题（如「运营中心弹窗」），field5 里 field8.field7 的 JSON
+  // 带跳转地址（周年庆为 opactivity.umetrip.com/app/special-area-web/#/anniversary）。
+  function isAppmsgPopupDrop(field) {
+    if (field.field !== 1 || field.wire !== 2) return false;
+    let itemFields;
+    try {
+      itemFields = parseFields(field.value);
+    } catch (e) {
+      return false;
+    }
+    const title = getStringField(itemFields, 4);
+    if (title === '运营中心弹窗') return true;
+    try {
+      const f5 = getOne(itemFields, 5);
+      if (f5) {
+        const f5Fields = parseFields(f5.value);
+        const f8 = getOne(f5Fields, 8);
+        if (f8) {
+          const f8Fields = parseFields(f8.value);
+          const jsonField = getOne(f8Fields, 7);
+          if (jsonField) {
+            const txt = toLatin1(jsonField.value);
+            if (txt.indexOf('special-area-web') >= 0 && txt.indexOf('anniversary') >= 0) return true;
+          }
+        }
+      }
+    } catch (e) {
+      // ignore and keep
+    }
+    return false;
+  }
+
+  function getAppmsgPopupOpactionId(field) {
+    try {
+      const itemFields = parseFields(field.value);
+      const f5 = getOne(itemFields, 5);
+      if (!f5) return null;
+      const f5Fields = parseFields(f5.value);
+      const f8 = getOne(f5Fields, 8);
+      if (!f8) return null;
+      const f8Fields = parseFields(f8.value);
+      const jsonField = getOne(f8Fields, 7);
+      if (!jsonField) return null;
+      const card = JSON.parse(toLatin1(jsonField.value));
+      if (card && card.trackParam && card.trackParam.opaction_id !== undefined) {
+        return String(card.trackParam.opaction_id);
+      }
+    } catch (e) {
+      // ignore
+    }
+    return null;
+  }
+
+  function stripAppmsgPopups(f1Fields) {
+    const kept = [];
+    const droppedIds = {};
+    let droppedAny = false;
+    for (const f of f1Fields) {
+      if (f.field === 1 && f.wire === 2 && isAppmsgPopupDrop(f)) {
+        const id = getAppmsgPopupOpactionId(f);
+        if (id) droppedIds[id] = true;
+        droppedAny = true;
+        removed++;
+        continue;
+      }
+      kept.push(f);
+    }
+    if (!droppedAny) return encodeFields(kept);
+    // 同时移除指向同一 opaction_id 的配套记录（f2/f3）
+    const finalKept = [];
+    for (const f of kept) {
+      if ((f.field === 2 || f.field === 3) && f.wire === 2) {
+        try {
+          const metaFields = parseFields(f.value);
+          const id = getStringField(metaFields, 2);
+          if (id && droppedIds[id]) {
+            removed++;
+            continue;
+          }
+        } catch (e) {
+          // keep
+        }
+      }
+      finalKept.push(f);
+    }
+    return encodeFields(finalKept);
   }
 
 
@@ -378,6 +468,10 @@
       // 我的页卡片
       f1Fields = stripProfilePageCards(f1Fields);
       f1.value = encodeFields(f1Fields);
+      f7.value = encodeFields(f7Fields);
+    } else if (outerCode === '1420002') {
+      // 通知中心/运营中心弹窗（appmsg）
+      f1.value = stripAppmsgPopups(f1Fields);
       f7.value = encodeFields(f7Fields);
     } else if (outerCode === '1000002' || outerCode === '1430155') {
       // 首页（umehome code=1000002）/ 运营位（opactivity code=1430155）
