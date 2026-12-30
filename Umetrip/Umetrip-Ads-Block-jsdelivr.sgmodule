@@ -12,4 +12,4 @@
 hostname = %APPEND% oss.umetrip.com, discardrp.umetrip.com, startup.umetrip.com, umehome.umetrip.com, opactivity.umetrip.com, umeflightstatus.umetrip.com, sns.umetrip.com, umerp.umetrip.com, appmsg.umetrip.com, airticket.umetrip.com, hotel.umetrip.com, car.umetrip.com
 
 [Script]
-Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/(umehome|opactivity|umeflightstatus|sns|umerp|appmsg|airticket|hotel|car)\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://cdn.jsdelivr.net/gh/duscymod/Surge-Ads-Modules@517f7c6/Umetrip/Umetrip-Home-Ad-Strip.js?v=20261238,requires-body=true,binary-body-mode=true,max-size=1048576
+Umetrip-Home-Ad-Strip = type=http-response,pattern=^https?:\/\/(umehome|opactivity|umeflightstatus|sns|umerp|appmsg|airticket|hotel|car)\.umetrip\.com\/gateway\/api\/umetrip\/native,script-path=https://cdn.jsdelivr.net/gh/duscymod/Surge-Ads-Modules@719fa66/Umetrip/Umetrip-Home-Ad-Strip.js?v=20261238,requires-body=true,binary-body-mode=true,max-size=1048576
