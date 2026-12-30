@@ -3,6 +3,8 @@
 //   (keeps functional sections such as 航班服务).
 // - opactivity: drops all SECTION cards (hotel/rentcar/equity/airport/operation/sns).
 // - appmsg: drops the 运营中心弹窗 (startup anniversary popup) item.
+// - airticket: drops the 航司活动专区 group and the 跨年出行季 top banner card
+//   (keeps 航司推荐特价机票, 航空公司专区 and the search area).
 // Run with Surge script parameters: requires-body=true,binary-body-mode=true
 
 (function () {
@@ -445,6 +447,70 @@
     return f1Fields;
   }
 
+  // 机票大搜页（airticket code=1211001）：f7.f1.field24 是「机票大搜页_weex」页面配置，
+  // 其下重复 field5 为各模块分组：field4 为分组标题（如「航司活动专区」「航司推荐特价机票」），
+  // 分组内重复 field8 为卡片：field3 为卡片标题（如顶部 banner 帧「跨年出行季」）。
+  // 删除标题为「航司活动专区」的整个分组，以及标题为「跨年出行季」的顶部 banner 卡片；
+  // 保留「航司推荐特价机票」「航空公司专区」等功能分组。
+  function stripAirticketHome(f1Fields) {
+    const f24 = getOne(f1Fields, 24);
+    if (!f24) return;
+    let f24Fields;
+    try {
+      f24Fields = parseFields(f24.value);
+    } catch (e) {
+      return;
+    }
+    const keptGroups = [];
+    let changed = false;
+    for (const g of f24Fields) {
+      if (g.field !== 5 || g.wire !== 2) {
+        keptGroups.push(g);
+        continue;
+      }
+      let gf;
+      try {
+        gf = parseFields(g.value);
+      } catch (e) {
+        keptGroups.push(g);
+        continue;
+      }
+      const groupTitle = getStringField(gf, 4);
+      if (groupTitle === '航司活动专区') {
+        removed++;
+        changed = true;
+        continue;
+      }
+      const keptCards = [];
+      let cardChanged = false;
+      for (const c of gf) {
+        if (c.field === 8 && c.wire === 2) {
+          let cardTitle = null;
+          try {
+            cardTitle = getStringField(parseFields(c.value), 3);
+          } catch (e) {
+            cardTitle = null;
+          }
+          if (cardTitle === '跨年出行季') {
+            removed++;
+            cardChanged = true;
+            changed = true;
+            continue;
+          }
+        }
+        keptCards.push(c);
+      }
+      if (cardChanged) {
+        keptGroups.push({ field: g.field, wire: g.wire, value: encodeFields(keptCards) });
+      } else {
+        keptGroups.push(g);
+      }
+    }
+    if (changed) {
+      f24.value = encodeFields(keptGroups);
+    }
+  }
+
   let removed = 0;
   try {
     const outer = parseFields(input);
@@ -473,6 +539,13 @@
       // 通知中心/运营中心弹窗（appmsg）
       f1.value = stripAppmsgPopups(f1Fields);
       f7.value = encodeFields(f7Fields);
+    } else if (outerCode === '1211001') {
+      // 机票大搜页（airticket）：顶部「跨年出行季」banner + 中部「航司活动专区」分组
+      stripAirticketHome(f1Fields);
+      if (removed > 0) {
+        f1.value = encodeFields(f1Fields);
+        f7.value = encodeFields(f7Fields);
+      }
     } else if (outerCode === '1000002' || outerCode === '1430155') {
       // 首页（umehome code=1000002）/ 运营位（opactivity code=1430155）
       const f2 = getOne(f1Fields, 2);
