@@ -8,9 +8,11 @@
 // - hotel: drops the top banner group, the 双旦 coupon banner response and
 //   the 低价专区/机场酒店/酒店榜单 cards (keeps search, 运营气泡, 品牌酒店馆, 北京住哪儿).
 // - car: drops the 超值优惠 block and the home banner list (keeps 取还车查询/优惠中心/我的订单);
-//   on the 接送机 page (codes 1090242/1090243) drops the top 首选接送机 banner, the bottom
-//   官方机场停车 banner and the 购套餐省30元/17.1元 package ad cards (keeps icons, coupons, orders).
-// - airport detail (umerp code=1030014): drops only the 电影旅游季 banner card (keeps 运行统计/天气 etc).
+//   on the 接送机 page (codes 1090242/1090243) drops the whole top ad carousel group
+//   (优享经济/头部运营位, 1090243 keeps the normal 打车普通版头图), the whole bottom promo
+//   banner group (停泊车/热门活动/接送站), and the 购套餐省 package ad cards (keeps icons, coupons, orders).
+// - airport detail (umerp code=1030014): drops the whole dedicated 机场专区banner ad group
+//   (电影旅游季 + 机场差旅/企业差旅 etc; keeps 运行统计/天气/航班雷达 etc).
 // Run with Surge script parameters: requires-body=true,binary-body-mode=true
 
 (function () {
@@ -761,9 +763,32 @@
   // 机场详情页（umerp code=1030014）：f7.f1.field9 为机场专区页配置（field3=1030101），
   // 其下重复 field5 为模块分组（field32=SERVICE/MOVIE），分组内重复 field8 为卡片：
   // field3 是卡片标题，field7 是卡片 JSON（parameter.url / serviceName）。
-  // 只删除中部滚动横幅里的「电影旅游季_机场专区banner」（标题含电影旅游季 /
-  // url 含 movie-travel-season / serviceName 含中国电影旅游季），
-  // 保留机场大屏、功能图标、运行统计、天气信息、预计旅客量、实时民航数据、机场贵宾厅等。
+  // 中部滚动横幅广告位是一个专用分组：field32=MOVIE、分组标题(field4)为空、组内卡片全部是
+  // 「xxx_机场专区banner / xxx-机场专区banner」（电影旅游季、机场差旅/企业差旅、后续轮播活动）。
+  // 整组删除该广告位；保留实时民航数据分组（field4=实时民航数据，航班雷达/民航看板，field32 同为 MOVIE）、
+  // 机场大屏、功能图标、运行统计、天气信息、预计旅客量、机场贵宾厅等。
+  function getCardTitleSafe(buf) {
+    try {
+      return getStringField(parseFields(buf), 3) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function isAirportBannerAdGroup(gf) {
+    if ((getStringField(gf, 32) || '') !== 'MOVIE') return false;
+    if ((getStringField(gf, 4) || '') !== '') return false;
+    const titles = [];
+    for (const f of gf) {
+      if (f.field === 8 && f.wire === 2) {
+        const t = getCardTitleSafe(f.value);
+        if (t) titles.push(t);
+      }
+    }
+    if (!titles.length) return false;
+    return titles.every((t) => t.toLowerCase().indexOf('banner') >= 0);
+  }
+
   function isAirportMovieBannerCard(buf) {
     let cardFields;
     try {
@@ -812,6 +837,11 @@
         keptGroups.push(g);
         continue;
       }
+      if (isAirportBannerAdGroup(gf)) {
+        for (const f of gf) if (f.field === 8 && f.wire === 2) removed++;
+        changed = true;
+        continue;
+      }
       const keptG = [];
       let f8Total = 0;
       let f8Kept = 0;
@@ -846,11 +876,29 @@
   // 接送机页（car code=1090242 wrapper=f1.field4；1090243 wrapper=f1.field5）：
   // wrapper 下 field3 为页面码（1093012 / 109012），重复 field5 为分组，分组内重复 field8 为卡片
   // （field3 标题、field7 JSON：parameter.url/weexParams、serviceName 等）。
-  // 精准删除：① 顶部滚动横幅「首选接送机 优惠经济型」（标题含 接送机首页顶部广告位-优享经济宣传活动）
-  // ② 底部左侧「官方机场停车」广告图（标题 接送机首页-停泊车竖banner）
-  // ③ 底部「购套餐省30元」「购套餐省17.1元」套餐广告卡（同组 购套餐省xx 同类广告卡一并移除）。
-  // 保留 12张优惠券提示、接机/送机查询、图标行（机场大巴/顺风车/火车站接送/机场停车/包车）、
-  // 接送机服务承诺、优惠中心/发票中心/我的订单等。
+  // 整组删除两个广告位（避免轮播换一张广告又露出来）：
+  // ① 顶部广告轮播分组（1090242 group0：接送机首页顶部广告位-优享经济 x2 + 新接送机首页头部运营位1/2；
+  //    1090243 该组还含正常的 打车普通版头图，故只删组内广告卡、保留头图）
+  // ② 底部活动 banner 分组（停泊车竖banner + 接送机热门活动banner4/接送站等；1090242 group3 / 1090243 group2）
+  // 另删底部「购套餐省」套餐广告卡；保留 12张优惠券提示、接机/送机查询、图标行
+  // （机场大巴/顺风车/火车站接送/机场停车/包车/租车）、接送机服务承诺（普通会员保障 banner）、
+  // 优惠中心/发票中心/我的订单等。
+  function isCarTopAdGroup(gf) {
+    const titles = [];
+    for (const f of gf) if (f.field === 8 && f.wire === 2) titles.push(getCardTitleSafe(f.value));
+    if (!titles.length) return false;
+    const isTopAd = (t) => t.indexOf('接送机首页顶部广告位') >= 0 || t.indexOf('新接送机首页头部运营位') >= 0;
+    return titles.every(isTopAd);
+  }
+
+  function isCarBottomPromoGroup(gf) {
+    const titles = [];
+    for (const f of gf) if (f.field === 8 && f.wire === 2) titles.push(getCardTitleSafe(f.value));
+    if (!titles.length) return false;
+    if (!titles.every((t) => t.toLowerCase().indexOf('banner') >= 0)) return false;
+    return titles.some((t) => t.indexOf('热门活动banner') >= 0 || t.indexOf('停泊车竖banner') >= 0);
+  }
+
   function isCarTransferDropCard(buf) {
     let cardFields;
     try {
@@ -875,10 +923,13 @@
     const adImg = String((card && (card.adImg || card.icon)) || '');
     const serviceName = String((card && card.serviceName) || '');
     const weexServiceName = String(wp.serviceName || '');
-    // ① 顶部滚动横幅广告「首选接送机 优惠经济型」
-    if (title.indexOf('接送机首页顶部广告位-优享经济宣传活动') >= 0) return true;
+    // ① 顶部滚动横幅广告「首选接送机 优享经济型」/ 头部运营位（不能误伤正常的 打车普通版头图）
+    if (title.indexOf('接送机首页顶部广告位') >= 0) return true;
+    if (title.indexOf('新接送机首页头部运营位') >= 0) return true;
     if (url.indexOf('pickupSpecialService') >= 0 && url.indexOf('enjoyment') >= 0) return true;
-    // ② 底部左侧「官方机场停车」广告图（不能只按 entry 判断，图标行的「接送机/打车首页-停泊车」同 entry）
+    // ② 底部活动 banner 广告（不能只按 entry 判断，图标行的「接送机/打车首页-接送站入口/停泊车」同 entry）
+    if (title.indexOf('热门活动banner') >= 0) return true;
+    if (title.indexOf('停泊车竖banner') >= 0) return true;
     if (title === '接送机首页-停泊车竖banner') return true;
     if (adImg.indexOf('5372,6d0485ff32dd5cc5') >= 0) return true;
     // ③ 底部套餐广告块「购套餐省30元」「购套餐省17.1元」（同组其余 购套餐省xx 同类广告卡一并移除，
@@ -910,6 +961,11 @@
         gf = parseFields(g.value);
       } catch (e) {
         keptGroups.push(g);
+        continue;
+      }
+      if (isCarTopAdGroup(gf) || isCarBottomPromoGroup(gf)) {
+        for (const f of gf) if (f.field === 8 && f.wire === 2) removed++;
+        changed = true;
         continue;
       }
       const keptG = [];
